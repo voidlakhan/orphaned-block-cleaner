@@ -1,5 +1,5 @@
 <?php
-/**
+/*
  * Plugin Name:       Orphaned Block Cleaner
  * Plugin URI:        https://github.com/voidlakhan/orphaned-block-cleaner
  * Description:       Scans posts and FSE templates for unregistered blocks, with dry-run previews and revision-safe cleanup.
@@ -8,11 +8,9 @@
  * Requires PHP:      7.4
  * Author:            Lakhan Parmar
  * Author URI:        https://profiles.wordpress.org/lakhanparmar/
- * License:           GPLv2 or later
+ * License:           GPL v2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       orphaned-block-cleaner
- *
- * @package Orphaned_Block_Cleaner
  */
 
 defined( 'ABSPATH' ) || exit;
