@@ -8,7 +8,7 @@ Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Scan posts, pages, and FSE templates for unregistered (orphaned) blocks left behind by uninstalled plugins, with dry-run previews and revision-safe cleanup.
+Scan posts and FSE templates for unregistered (orphaned) blocks, with dry-run previews and revision-safe cleanup.
 
 == Description ==
 
