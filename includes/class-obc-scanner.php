@@ -144,6 +144,7 @@ class OBC_Scanner {
 
 		return array(
 			'scanned_posts' => $scanned_posts,
+			'scanned_at'    => gmdate( 'c' ),
 			'blocks'        => $results,
 		);
 	}
