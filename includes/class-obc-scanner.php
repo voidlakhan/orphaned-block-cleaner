@@ -59,10 +59,9 @@ class OBC_Scanner {
 		$registry      = WP_Block_Type_Registry::get_instance();
 		$post_types    = $this->get_scannable_post_types();
 		$batch_size    = max( 1, absint( $batch_size ) );
-		$paged         = 1;
+		$last_id       = 0;
 		$scanned_posts = 0;
 		$results       = array();
-		$seen_ids      = array();
 
 		add_filter( 'posts_where', array( $this, 'filter_posts_where_has_blocks' ), 10, 2 );
 
@@ -73,8 +72,8 @@ class OBC_Scanner {
 						'post_type'              => $post_types,
 						'post_status'            => array( 'publish', 'draft', 'pending', 'future', 'private' ),
 						'posts_per_page'         => $batch_size,
-						'paged'                  => $paged,
 						'obc_has_blocks'         => true,
+						'obc_after_id'           => $last_id,
 						'no_found_rows'          => true,
 						'update_post_meta_cache' => false,
 						'update_post_term_cache' => false,
@@ -89,11 +88,11 @@ class OBC_Scanner {
 				}
 
 				foreach ( $query->posts as $post ) {
-					if ( ! $post instanceof WP_Post || isset( $seen_ids[ $post->ID ] ) ) {
+					if ( ! $post instanceof WP_Post ) {
 						continue;
 					}
 
-					$seen_ids[ $post->ID ] = true;
+					$last_id = $post->ID;
 					++$scanned_posts;
 
 					if ( empty( $post->post_content ) ) {
@@ -133,8 +132,6 @@ class OBC_Scanner {
 						);
 					}
 				}
-
-				++$paged;
 			} while ( $batch_count === $batch_size );
 		} finally {
 			remove_filter( 'posts_where', array( $this, 'filter_posts_where_has_blocks' ), 10 );
@@ -162,6 +159,11 @@ class OBC_Scanner {
 		if ( $query->get( 'obc_has_blocks' ) ) {
 			$like   = '%' . $wpdb->esc_like( '<!-- wp:' ) . '%';
 			$where .= $wpdb->prepare( " AND {$wpdb->posts}.post_content LIKE %s", $like );
+
+			$after_id = absint( $query->get( 'obc_after_id' ) );
+			if ( $after_id > 0 ) {
+				$where .= $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $after_id );
+			}
 		}
 
 		return $where;
