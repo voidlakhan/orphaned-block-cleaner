@@ -32,7 +32,7 @@ jobs:
           tools: composer
       - name: Install WPCS
         run: |
+          composer global config --no-plugins allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
           composer global require wp-coding-standards/wpcs:"^3.0" --no-interaction
-          phpcs --config-set installed_paths "$(composer global config home)/vendor/wp-coding-standards/wpcs,$(composer global config home)/vendor/phpcsstandards/phpcsutils,$(composer global config home)/vendor/phpcsstandards/phpcsextra"
       - name: Run PHPCS
-        run: phpcs --standard=WordPress orphaned-block-cleaner.php includes/
+        run: "$(composer global config home)/vendor/bin/phpcs" --standard=WordPress orphaned-block-cleaner.php includes/ tests/
