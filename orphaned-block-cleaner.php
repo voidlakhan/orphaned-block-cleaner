@@ -1,5 +1,12 @@
 <?php
-/*
+/**
+ * Orphaned Block Cleaner
+ *
+ * @package           Orphaned_Block_Cleaner
+ * @author            Lakhan Parmar
+ * @license           GPL-2.0-or-later
+ *
+ * @wordpress-plugin
  * Plugin Name:       Orphaned Block Cleaner
  * Plugin URI:        https://github.com/voidlakhan/orphaned-block-cleaner
  * Description:       Scans posts and FSE templates for unregistered blocks, with dry-run previews and revision-safe cleanup.
