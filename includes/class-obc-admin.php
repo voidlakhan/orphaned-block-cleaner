@@ -13,6 +13,13 @@ defined( 'ABSPATH' ) || exit;
 class OBC_Admin {
 
 	/**
+	 * Transient key for caching the most recent scan result.
+	 *
+	 * @var string
+	 */
+	const SCAN_TRANSIENT_KEY = 'obc_last_scan_results';
+
+	/**
 	 * Scanner instance.
 	 *
 	 * @var OBC_Scanner
@@ -81,7 +88,20 @@ class OBC_Admin {
 				$mode = 'remove';
 			}
 
-			if ( 'preview' === $action && '' !== $block_name ) {
+			if ( 'scan' === $action ) {
+				$fresh_scan = $this->scanner->scan();
+				set_transient( self::SCAN_TRANSIENT_KEY, $fresh_scan, HOUR_IN_SECONDS );
+				$notice = sprintf(
+					'<div class="notice notice-info is-dismissible"><p>%s</p></div>',
+					esc_html(
+						sprintf(
+							/* translators: %d: number of posts scanned */
+							__( 'Scan complete: checked %d posts, pages, and FSE templates.', 'orphaned-block-cleaner' ),
+							$fresh_scan['scanned_posts']
+						)
+					)
+				);
+			} elseif ( 'preview' === $action && '' !== $block_name ) {
 				$preview_post_id = isset( $_POST['obc_post_id'] ) ? absint( $_POST['obc_post_id'] ) : 0;
 				$preview_block   = $block_name;
 				$preview_mode    = $mode;
@@ -111,34 +131,41 @@ class OBC_Admin {
 				$hashes       = array();
 
 				foreach ( $raw_hashes as $pid => $hash ) {
-					$hashes[ absint( $pid ) ] = sanitize_text_field( $hash );
+					$hashes[ absint( $pid ) ] = $hash;
 				}
 
 				if ( empty( $raw_post_ids ) || empty( $hashes ) ) {
 					$notice = sprintf(
 						'<div class="notice notice-error"><p>%s</p></div>',
-						esc_html__( 'Cleanup requires a confirmed preview.', 'orphaned-block-cleaner' )
+						esc_html__( 'Cleanup requires at least one selected post from a confirmed preview.', 'orphaned-block-cleaner' )
 					);
 				} else {
 					$summary = $this->cleaner->clean_posts( $raw_post_ids, $block_name, $mode, $hashes );
-					$notice  = $this->format_cleanup_notice( $summary );
+					delete_transient( self::SCAN_TRANSIENT_KEY );
+					$notice = $this->format_cleanup_notice( $summary );
 				}
 			} elseif ( 'restore' === $action ) {
 				$restore_post_id = isset( $_POST['obc_post_id'] ) ? absint( $_POST['obc_post_id'] ) : 0;
-				$restore_result  = $this->cleaner->restore_backup( $restore_post_id );
+				$force_restore   = ! empty( $_POST['obc_force_restore'] );
+				$restore_result  = $this->cleaner->restore_backup( $restore_post_id, $force_restore );
 
 				if ( is_wp_error( $restore_result ) ) {
-					$notice = sprintf(
-						'<div class="notice notice-error"><p>%s</p></div>',
-						esc_html( $restore_result->get_error_message() )
-					);
+					if ( 'obc_post_modified' === $restore_result->get_error_code() ) {
+						$notice = $this->format_restore_conflict_notice( $restore_post_id, $restore_result->get_error_message() );
+					} else {
+						$notice = sprintf(
+							'<div class="notice notice-error"><p>%s</p></div>',
+							esc_html( $restore_result->get_error_message() )
+						);
+					}
 				} else {
+					delete_transient( self::SCAN_TRANSIENT_KEY );
 					$notice = sprintf(
 						'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
 						esc_html(
 							sprintf(
 								/* translators: %d: post ID */
-								__( 'Restored original content for Post #%d from backup.', 'orphaned-block-cleaner' ),
+								__( 'Restored original content for Post #%d from backup. Previous content was saved in pre-restore meta.', 'orphaned-block-cleaner' ),
 								$restore_post_id
 							)
 						)
@@ -147,22 +174,27 @@ class OBC_Admin {
 			}
 		}
 
-		$scan    = $this->scanner->scan();
-		$backups = $this->get_posts_with_backups();
+		$scan = get_transient( self::SCAN_TRANSIENT_KEY );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination parameter.
+		$backup_page = isset( $_GET['obc_backup_page'] ) ? max( 1, absint( $_GET['obc_backup_page'] ) ) : 1;
+		$backups     = $this->get_posts_with_backups( $backup_page, 20 );
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Orphaned Block Cleaner', 'orphaned-block-cleaner' ); ?></h1>
-			<p>
-				<?php
-				echo esc_html(
-					sprintf(
-						/* translators: %d: number of posts scanned */
-						__( 'Scanned %d posts, pages, and FSE templates for unregistered blocks.', 'orphaned-block-cleaner' ),
-						$scan['scanned_posts']
-					)
-				);
-				?>
-			</p>
+
+			<form method="post" style="margin: 12px 0 20px;">
+				<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+				<input type="hidden" name="obc_action" value="scan" />
+				<button type="submit" class="button button-primary">
+					<?php
+					echo esc_html(
+						is_array( $scan )
+							? __( 'Refresh Scan', 'orphaned-block-cleaner' )
+							: __( 'Scan for Orphaned Blocks', 'orphaned-block-cleaner' )
+					);
+					?>
+				</button>
+			</form>
 
 			<?php echo wp_kses_post( $notice ); ?>
 
@@ -174,109 +206,137 @@ class OBC_Admin {
 				<?php $this->render_bulk_confirmation( $bulk_preview, $preview_block, $preview_mode ); ?>
 			<?php endif; ?>
 
-			<?php if ( empty( $scan['blocks'] ) ) : ?>
+			<?php if ( ! is_array( $scan ) ) : ?>
 				<div class="notice notice-info inline">
-					<p><?php esc_html_e( 'No unregistered (orphaned) blocks found.', 'orphaned-block-cleaner' ); ?></p>
+					<p><?php esc_html_e( 'Click "Scan for Orphaned Blocks" to scan posts, pages, and FSE templates.', 'orphaned-block-cleaner' ); ?></p>
 				</div>
 			<?php else : ?>
-				<?php foreach ( $scan['blocks'] as $block_group ) : ?>
+				<p>
 					<?php
-					$post_ids = wp_list_pluck( $block_group['posts'], 'ID' );
+					echo esc_html(
+						sprintf(
+							/* translators: %d: number of posts scanned */
+							__( 'Last scan checked %d posts, pages, and FSE templates.', 'orphaned-block-cleaner' ),
+							$scan['scanned_posts']
+						)
+					);
 					?>
-					<div class="card" style="max-width: 100%; margin-bottom: 20px;">
-						<h2>
-							<code><?php echo esc_html( $block_group['block_name'] ); ?></code>
-							&mdash;
-							<?php
-							echo esc_html(
-								sprintf(
-									/* translators: 1: total occurrences, 2: post count */
-									__( '%1$d occurrence(s) in %2$d item(s)', 'orphaned-block-cleaner' ),
-									$block_group['total_count'],
-									count( $block_group['posts'] )
-								)
-							);
-							?>
-						</h2>
+				</p>
 
-						<table class="widefat striped" style="margin-bottom: 12px;">
-							<thead>
-								<tr>
-									<th><?php esc_html_e( 'Title', 'orphaned-block-cleaner' ); ?></th>
-									<th><?php esc_html_e( 'Post Type', 'orphaned-block-cleaner' ); ?></th>
-									<th><?php esc_html_e( 'Status', 'orphaned-block-cleaner' ); ?></th>
-									<th><?php esc_html_e( 'Count', 'orphaned-block-cleaner' ); ?></th>
-									<th><?php esc_html_e( 'Actions', 'orphaned-block-cleaner' ); ?></th>
-								</tr>
-							</thead>
-							<tbody>
-								<?php foreach ( $block_group['posts'] as $item ) : ?>
-									<tr>
-										<td>
-											<?php if ( '' !== $item['edit_link'] ) : ?>
-												<a href="<?php echo esc_url( $item['edit_link'] ); ?>"><?php echo esc_html( $item['title'] ); ?></a>
-											<?php else : ?>
-												<?php echo esc_html( $item['title'] ); ?>
-											<?php endif; ?>
-										</td>
-										<td><code><?php echo esc_html( $item['post_type'] ); ?></code></td>
-										<td><?php echo esc_html( $item['post_status'] ); ?></td>
-										<td><?php echo esc_html( (string) $item['count'] ); ?></td>
-										<td>
-											<form method="post" style="display: inline;">
-												<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-												<input type="hidden" name="obc_action" value="preview" />
-												<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
-												<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-												<input type="hidden" name="obc_mode" value="remove" />
-												<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Remove', 'orphaned-block-cleaner' ); ?></button>
-											</form>
-											<form method="post" style="display: inline;">
-												<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-												<input type="hidden" name="obc_action" value="preview" />
-												<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
-												<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-												<input type="hidden" name="obc_mode" value="convert_html" />
-												<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Convert to HTML', 'orphaned-block-cleaner' ); ?></button>
-											</form>
-										</td>
-									</tr>
-								<?php endforeach; ?>
-							</tbody>
-						</table>
-
-						<form method="post" style="display: inline-block; margin-right: 8px;">
-							<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-							<input type="hidden" name="obc_action" value="preview_bulk" />
-							<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-							<input type="hidden" name="obc_mode" value="convert_html" />
-							<?php foreach ( $post_ids as $pid ) : ?>
-								<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
-							<?php endforeach; ?>
-							<button type="submit" class="button button-primary">
-								<?php esc_html_e( 'Preview & Confirm Convert All', 'orphaned-block-cleaner' ); ?>
-							</button>
-						</form>
-
-						<form method="post" style="display: inline-block;">
-							<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-							<input type="hidden" name="obc_action" value="preview_bulk" />
-							<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-							<input type="hidden" name="obc_mode" value="remove" />
-							<?php foreach ( $post_ids as $pid ) : ?>
-								<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
-							<?php endforeach; ?>
-							<button type="submit" class="button button-secondary">
-								<?php esc_html_e( 'Preview & Confirm Remove All', 'orphaned-block-cleaner' ); ?>
-							</button>
-						</form>
+				<?php if ( empty( $scan['blocks'] ) ) : ?>
+					<div class="notice notice-info inline">
+						<p><?php esc_html_e( 'No unregistered (orphaned) blocks found.', 'orphaned-block-cleaner' ); ?></p>
 					</div>
-				<?php endforeach; ?>
+				<?php else : ?>
+					<?php foreach ( $scan['blocks'] as $block_group ) : ?>
+						<?php
+						$post_ids = wp_list_pluck( $block_group['posts'], 'ID' );
+						?>
+						<div class="card" style="max-width: 100%; margin-bottom: 20px;">
+							<h2>
+								<code><?php echo esc_html( $block_group['block_name'] ); ?></code>
+								&mdash;
+								<?php
+								echo esc_html(
+									sprintf(
+										/* translators: 1: total occurrences, 2: post count */
+										__( '%1$d occurrence(s) in %2$d item(s)', 'orphaned-block-cleaner' ),
+										$block_group['total_count'],
+										count( $block_group['posts'] )
+									)
+								);
+								?>
+							</h2>
+
+							<table class="widefat striped" style="margin-bottom: 12px;">
+								<thead>
+									<tr>
+										<th><?php esc_html_e( 'Title', 'orphaned-block-cleaner' ); ?></th>
+										<th><?php esc_html_e( 'Post Type', 'orphaned-block-cleaner' ); ?></th>
+										<th><?php esc_html_e( 'Status', 'orphaned-block-cleaner' ); ?></th>
+										<th><?php esc_html_e( 'Count', 'orphaned-block-cleaner' ); ?></th>
+										<th><?php esc_html_e( 'Actions', 'orphaned-block-cleaner' ); ?></th>
+									</tr>
+								</thead>
+								<tbody>
+									<?php foreach ( $block_group['posts'] as $item ) : ?>
+										<tr>
+											<td>
+												<?php if ( '' !== $item['edit_link'] ) : ?>
+													<a href="<?php echo esc_url( $item['edit_link'] ); ?>"><?php echo esc_html( $item['title'] ); ?></a>
+												<?php else : ?>
+													<?php echo esc_html( $item['title'] ); ?>
+												<?php endif; ?>
+											</td>
+											<td><code><?php echo esc_html( $item['post_type'] ); ?></code></td>
+											<td><?php echo esc_html( $item['post_status'] ); ?></td>
+											<td><?php echo esc_html( (string) $item['count'] ); ?></td>
+											<td>
+												<form method="post" style="display: inline;">
+													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+													<input type="hidden" name="obc_action" value="preview" />
+													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
+													<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+													<input type="hidden" name="obc_mode" value="remove" />
+													<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Remove', 'orphaned-block-cleaner' ); ?></button>
+												</form>
+												<form method="post" style="display: inline;">
+													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+													<input type="hidden" name="obc_action" value="preview" />
+													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
+													<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+													<input type="hidden" name="obc_mode" value="convert_html" />
+													<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Convert to HTML', 'orphaned-block-cleaner' ); ?></button>
+												</form>
+											</td>
+										</tr>
+									<?php endforeach; ?>
+								</tbody>
+							</table>
+
+							<form method="post" style="display: inline-block; margin-right: 8px;">
+								<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+								<input type="hidden" name="obc_action" value="preview_bulk" />
+								<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+								<input type="hidden" name="obc_mode" value="convert_html" />
+								<?php foreach ( $post_ids as $pid ) : ?>
+									<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
+								<?php endforeach; ?>
+								<button type="submit" class="button button-primary">
+									<?php esc_html_e( 'Preview & Confirm Convert All', 'orphaned-block-cleaner' ); ?>
+								</button>
+							</form>
+
+							<form method="post" style="display: inline-block;">
+								<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+								<input type="hidden" name="obc_action" value="preview_bulk" />
+								<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+								<input type="hidden" name="obc_mode" value="remove" />
+								<?php foreach ( $post_ids as $pid ) : ?>
+									<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
+								<?php endforeach; ?>
+								<button type="submit" class="button button-secondary">
+									<?php esc_html_e( 'Preview & Confirm Remove All', 'orphaned-block-cleaner' ); ?>
+								</button>
+							</form>
+						</div>
+					<?php endforeach; ?>
+				<?php endif; ?>
 			<?php endif; ?>
 
-			<?php if ( ! empty( $backups ) ) : ?>
+			<?php if ( ! empty( $backups['items'] ) ) : ?>
 				<div class="card" style="max-width: 100%; margin-top: 20px;">
-					<h2><?php esc_html_e( 'Saved Backups (Recovery)', 'orphaned-block-cleaner' ); ?></h2>
+					<h2>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %d: total saved backups */
+								__( 'Saved Backups (%d)', 'orphaned-block-cleaner' ),
+								$backups['total']
+							)
+						);
+						?>
+					</h2>
 					<p><?php esc_html_e( 'Restore original post content saved before cleanup.', 'orphaned-block-cleaner' ); ?></p>
 					<table class="widefat striped">
 						<thead>
@@ -288,7 +348,7 @@ class OBC_Admin {
 							</tr>
 						</thead>
 						<tbody>
-							<?php foreach ( $backups as $backup_post ) : ?>
+							<?php foreach ( $backups['items'] as $backup_post ) : ?>
 								<tr>
 									<td><?php echo esc_html( '' !== $backup_post['title'] ? $backup_post['title'] : '#' . $backup_post['ID'] ); ?></td>
 									<td><code><?php echo esc_html( $backup_post['post_type'] ); ?></code></td>
@@ -305,6 +365,27 @@ class OBC_Admin {
 							<?php endforeach; ?>
 						</tbody>
 					</table>
+
+					<?php if ( $backups['max_pages'] > 1 ) : ?>
+						<div class="tablenav bottom">
+							<div class="tablenav-pages">
+								<?php
+								echo wp_kses_post(
+									paginate_links(
+										array(
+											'base'      => add_query_arg( 'obc_backup_page', '%#%' ),
+											'format'    => '',
+											'current'   => $backup_page,
+											'total'     => $backups['max_pages'],
+											'prev_text' => __( '&laquo; Previous', 'orphaned-block-cleaner' ),
+											'next_text' => __( 'Next &raquo;', 'orphaned-block-cleaner' ),
+										)
+									)
+								);
+								?>
+							</div>
+						</div>
+					<?php endif; ?>
 				</div>
 			<?php endif; ?>
 		</div>
@@ -338,7 +419,7 @@ class OBC_Admin {
 				echo esc_html(
 					sprintf(
 						/* translators: 1: blocks changed, 2: blocks skipped */
-						__( 'Blocks to update: %1$d | Skipped (unsafe/dynamic): %2$d (no database changes made yet).', 'orphaned-block-cleaner' ),
+						__( 'Blocks to update: %1$d | Skipped (unsafe/dynamic/container): %2$d (no database changes made yet).', 'orphaned-block-cleaner' ),
 						$preview_data['changed'],
 						$preview_data['skipped']
 					)
@@ -383,7 +464,7 @@ class OBC_Admin {
 	}
 
 	/**
-	 * Renders the mandatory bulk preview & confirmation screen.
+	 * Renders the mandatory bulk preview & confirmation screen with per-post diff and exclusion checkboxes.
 	 *
 	 * @param array<string, mixed> $bulk_preview  Bulk preview data.
 	 * @param string               $preview_block Block name.
@@ -412,7 +493,7 @@ class OBC_Admin {
 				echo esc_html(
 					sprintf(
 						/* translators: 1: post count, 2: blocks to change, 3: blocks skipped */
-						__( '%1$d post(s) reviewed | %2$d block(s) will be updated | %3$d dynamic/empty block(s) will be skipped.', 'orphaned-block-cleaner' ),
+						__( '%1$d post(s) reviewed | %2$d block(s) will be updated | %3$d unsafe/nested block(s) will be skipped.', 'orphaned-block-cleaner' ),
 						count( $bulk_preview['items'] ),
 						$bulk_preview['total_changed'],
 						$bulk_preview['total_skipped']
@@ -430,55 +511,88 @@ class OBC_Admin {
 			<?php endif; ?>
 
 			<?php if ( ! empty( $bulk_preview['items'] ) ) : ?>
-				<table class="widefat striped" style="margin-bottom: 12px;">
-					<thead>
-						<tr>
-							<th><?php esc_html_e( 'Post', 'orphaned-block-cleaner' ); ?></th>
-							<th><?php esc_html_e( 'Post Type', 'orphaned-block-cleaner' ); ?></th>
-							<th><?php esc_html_e( 'Will Update', 'orphaned-block-cleaner' ); ?></th>
-							<th><?php esc_html_e( 'Skipped', 'orphaned-block-cleaner' ); ?></th>
-							<th><?php esc_html_e( 'Protection', 'orphaned-block-cleaner' ); ?></th>
-						</tr>
-					</thead>
-					<tbody>
-						<?php foreach ( $bulk_preview['items'] as $item ) : ?>
-							<tr>
-								<td><?php echo esc_html( $item['post_title'] ); ?> (#<?php echo esc_html( (string) $item['post_id'] ); ?>)</td>
-								<td><code><?php echo esc_html( $item['post_type'] ); ?></code></td>
-								<td><?php echo esc_html( (string) $item['changed'] ); ?></td>
-								<td><?php echo esc_html( (string) $item['skipped'] ); ?></td>
-								<td>
-									<?php
-									echo esc_html(
-										$item['revisions_enabled']
-											? __( 'Revision + Meta Backup', 'orphaned-block-cleaner' )
-											: __( 'Meta Backup (Revisions Disabled)', 'orphaned-block-cleaner' )
-									);
-									?>
-								</td>
-							</tr>
-						<?php endforeach; ?>
-					</tbody>
-				</table>
+				<form method="post">
+					<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+					<input type="hidden" name="obc_action" value="clean" />
+					<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
+					<input type="hidden" name="obc_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
 
-				<?php if ( $bulk_preview['total_changed'] > 0 ) : ?>
-					<form method="post" style="display: inline-block;">
-						<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-						<input type="hidden" name="obc_action" value="clean" />
-						<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
-						<input type="hidden" name="obc_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
-						<?php foreach ( $bulk_preview['items'] as $item ) : ?>
-							<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $item['post_id'] ); ?>" />
-							<input type="hidden" name="obc_content_hashes[<?php echo esc_attr( (string) $item['post_id'] ); ?>]" value="<?php echo esc_attr( $item['content_hash'] ); ?>" />
-						<?php endforeach; ?>
+					<table class="widefat striped" style="margin-bottom: 12px;">
+						<thead>
+							<tr>
+								<th><?php esc_html_e( 'Include', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Post', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Post Type', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Will Update', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Skipped', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Before / After Preview', 'orphaned-block-cleaner' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php foreach ( $bulk_preview['items'] as $item ) : ?>
+								<tr>
+									<td>
+										<input type="checkbox" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $item['post_id'] ); ?>" <?php checked( $item['changed'] > 0 ); ?> />
+										<input type="hidden" name="obc_content_hashes[<?php echo esc_attr( (string) $item['post_id'] ); ?>]" value="<?php echo esc_attr( $item['content_hash'] ); ?>" />
+									</td>
+									<td><?php echo esc_html( $item['post_title'] ); ?> (#<?php echo esc_html( (string) $item['post_id'] ); ?>)</td>
+									<td><code><?php echo esc_html( $item['post_type'] ); ?></code></td>
+									<td><?php echo esc_html( (string) $item['changed'] ); ?></td>
+									<td><?php echo esc_html( (string) $item['skipped'] ); ?></td>
+									<td>
+										<details>
+											<summary><?php esc_html_e( 'Inspect Before / After', 'orphaned-block-cleaner' ); ?></summary>
+											<?php if ( ! empty( $item['warnings'] ) ) : ?>
+												<?php foreach ( $item['warnings'] as $warning ) : ?>
+													<p style="color: #996800;"><?php echo esc_html( $warning ); ?></p>
+												<?php endforeach; ?>
+											<?php endif; ?>
+											<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;">
+												<textarea readonly rows="6" style="width: 100%; font-family: monospace;"><?php echo esc_textarea( $item['before'] ); ?></textarea>
+												<textarea readonly rows="6" style="width: 100%; font-family: monospace;"><?php echo esc_textarea( $item['after'] ); ?></textarea>
+											</div>
+										</details>
+									</td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+
+					<?php if ( $bulk_preview['total_changed'] > 0 ) : ?>
 						<button type="submit" class="button button-primary">
 							<?php esc_html_e( 'Confirm & Apply Bulk Cleanup', 'orphaned-block-cleaner' ); ?>
 						</button>
-					</form>
-				<?php endif; ?>
+					<?php endif; ?>
+				</form>
 			<?php endif; ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Renders a warning notice when a post was modified after cleanup and requires explicit confirmation to restore.
+	 *
+	 * @param int    $post_id Post ID.
+	 * @param string $message Warning message.
+	 * @return string HTML notice markup.
+	 */
+	private function format_restore_conflict_notice( $post_id, $message ) {
+		ob_start();
+		?>
+		<div class="notice notice-warning">
+			<p><?php echo esc_html( $message ); ?></p>
+			<form method="post" style="margin-bottom: 10px;">
+				<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+				<input type="hidden" name="obc_action" value="restore" />
+				<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $post_id ); ?>" />
+				<input type="hidden" name="obc_force_restore" value="1" />
+				<button type="submit" class="button button-secondary">
+					<?php esc_html_e( 'Confirm Overwrite & Restore Backup', 'orphaned-block-cleaner' ); ?>
+				</button>
+			</form>
+		</div>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	/**
@@ -522,19 +636,23 @@ class OBC_Admin {
 	}
 
 	/**
-	 * Queries posts that currently have an explicit OBC backup saved.
+	 * Queries paginated posts that currently have an explicit OBC backup saved.
 	 *
-	 * @return array<int, array{ID: int, title: string, post_type: string, timestamp: string}>
+	 * @param int $paged    Current page number.
+	 * @param int $per_page Items per page.
+	 * @return array{items: array<int, array{ID: int, title: string, post_type: string, timestamp: string}>, total: int, max_pages: int}
 	 */
-	private function get_posts_with_backups() {
+	private function get_posts_with_backups( $paged = 1, $per_page = 20 ) {
 		$query = new WP_Query(
 			array(
 				'post_type'      => $this->scanner->get_scannable_post_types(),
 				'post_status'    => array( 'publish', 'draft', 'pending', 'future', 'private' ),
-				'posts_per_page' => 50,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded admin-only query to list saved backups.
+				'posts_per_page' => absint( $per_page ),
+				'paged'          => absint( $paged ),
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded paginated admin-only query to list saved backups.
 				'meta_key'       => '_obc_backup_content',
-				'no_found_rows'  => true,
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
 			)
 		);
 
@@ -551,6 +669,10 @@ class OBC_Admin {
 			);
 		}
 
-		return $backups;
+		return array(
+			'items'     => $backups,
+			'total'     => (int) $query->found_posts,
+			'max_pages' => (int) $query->max_num_pages,
+		);
 	}
 }

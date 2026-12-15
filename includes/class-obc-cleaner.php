@@ -8,7 +8,7 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Cleaner for removing or converting unregistered blocks with backup and validation safeguards.
+ * Cleaner for removing or converting unregistered blocks with mandatory backup and validation safeguards.
  */
 class OBC_Cleaner {
 
@@ -56,15 +56,15 @@ class OBC_Cleaner {
 
 		if ( $skipped > 0 ) {
 			$warnings[] = sprintf(
-				/* translators: %d: number of skipped dynamic/empty blocks */
-				__( '%d dynamic or empty-HTML block(s) cannot be safely converted to Custom HTML and will be left untouched.', 'orphaned-block-cleaner' ),
+				/* translators: %d: number of skipped blocks */
+				__( '%d block(s) (dynamic, empty-HTML, or nested container with wrapper markup) cannot be safely converted to Custom HTML and will be left untouched.', 'orphaned-block-cleaner' ),
 				$skipped
 			);
 		}
 
 		$revisions_enabled = $this->is_revision_available( $post );
 		if ( ! $revisions_enabled ) {
-			$warnings[] = __( 'Revisions are disabled for this post type; an explicit post-meta backup will be saved before cleanup.', 'orphaned-block-cleaner' );
+			$warnings[] = __( 'Revisions are disabled for this post type; a verified post-meta backup will be saved before cleanup.', 'orphaned-block-cleaner' );
 		}
 
 		return array(
@@ -121,7 +121,7 @@ class OBC_Cleaner {
 	}
 
 	/**
-	 * Applies validated cleanup to a list of post IDs with backup and error tracking.
+	 * Applies validated cleanup to a list of post IDs with mandatory verified backup.
 	 *
 	 * @param int[]              $post_ids        Post IDs to update.
 	 * @param string             $block_name      Unregistered block name to clean.
@@ -197,7 +197,7 @@ class OBC_Cleaner {
 				if ( $skipped > 0 ) {
 					$summary['details'][] = sprintf(
 						/* translators: 1: post ID, 2: skipped block count */
-						__( 'Post #%1$d skipped: %2$d dynamic/empty-HTML block(s) could not be safely converted.', 'orphaned-block-cleaner' ),
+						__( 'Post #%1$d skipped: %2$d block(s) could not be safely converted.', 'orphaned-block-cleaner' ),
 						$post_id,
 						$skipped
 					);
@@ -211,29 +211,27 @@ class OBC_Cleaner {
 				continue;
 			}
 
-			$revisions_available = $this->is_revision_available( $post );
-			$backup_saved        = $this->save_backup( $post );
-
-			if ( ! $revisions_available && ! $backup_saved ) {
+			// Mandatory verified backup before any destructive update, regardless of revision support.
+			if ( ! $this->save_and_verify_backup( $post ) ) {
 				++$summary['failed_posts'];
 				$summary['details'][] = sprintf(
 					/* translators: %d: post ID */
-					__( 'Post #%d aborted: revisions are disabled and explicit backup failed.', 'orphaned-block-cleaner' ),
+					__( 'Post #%d aborted: explicit backup could not be saved and verified.', 'orphaned-block-cleaner' ),
 					$post_id
 				);
 				continue;
 			}
 
-			if ( $backup_saved ) {
-				++$summary['backups_saved'];
-			}
+			++$summary['backups_saved'];
 
-			$revisions_before = $revisions_available ? count( wp_get_post_revisions( $post->ID ) ) : 0;
+			$revisions_available = $this->is_revision_available( $post );
+			$revisions_before    = $revisions_available ? count( wp_get_post_revisions( $post->ID ) ) : 0;
+			$new_content         = serialize_blocks( $updated );
 
 			$result = wp_update_post(
 				array(
 					'ID'           => $post->ID,
-					'post_content' => wp_slash( serialize_blocks( $updated ) ),
+					'post_content' => wp_slash( $new_content ),
 				),
 				true
 			);
@@ -249,6 +247,10 @@ class OBC_Cleaner {
 				continue;
 			}
 
+			$refreshed_post = get_post( $post->ID );
+			$cleaned_hash   = $refreshed_post instanceof WP_Post ? hash( 'sha256', $refreshed_post->post_content ) : hash( 'sha256', $new_content );
+			update_post_meta( $post->ID, '_obc_cleaned_hash', $cleaned_hash );
+
 			++$summary['updated_posts'];
 			$summary['blocks_changed'] += $changed;
 
@@ -263,10 +265,15 @@ class OBC_Cleaner {
 	/**
 	 * Restores a post's content from its explicit OBC backup meta.
 	 *
-	 * @param int $post_id Post ID.
-	 * @return true|WP_Error True on success, WP_Error on failure.
+	 * Detects post-cleanup edits via `_obc_cleaned_hash` and requires `$force = true`
+	 * to overwrite newer edits. Preserves current content in `_obc_pre_restore_content`
+	 * and retains the original backup until restoration is verified.
+	 *
+	 * @param int  $post_id Post ID.
+	 * @param bool $force   Whether to overwrite if post was modified after cleanup.
+	 * @return true|WP_Error True on success, WP_Error on failure or conflict.
 	 */
-	public function restore_backup( $post_id ) {
+	public function restore_backup( $post_id, $force = false ) {
 		$post_id = absint( $post_id );
 		$post    = get_post( $post_id );
 
@@ -278,6 +285,24 @@ class OBC_Cleaner {
 		if ( ! is_string( $backup_content ) || '' === $backup_content ) {
 			return new WP_Error( 'obc_no_backup', __( 'No backup found for this post.', 'orphaned-block-cleaner' ) );
 		}
+
+		$cleaned_hash = (string) get_post_meta( $post_id, '_obc_cleaned_hash', true );
+		$current_hash = hash( 'sha256', $post->post_content );
+
+		if ( ! $force && '' !== $cleaned_hash && ! hash_equals( $cleaned_hash, $current_hash ) ) {
+			return new WP_Error(
+				'obc_post_modified',
+				sprintf(
+					/* translators: %d: post ID */
+					__( 'Post #%d has been modified since cleanup. Confirm overwrite to restore the backup without losing awareness of newer edits.', 'orphaned-block-cleaner' ),
+					$post_id
+				)
+			);
+		}
+
+		// Save current content before restoration so the restore itself is reversible.
+		update_post_meta( $post_id, '_obc_pre_restore_content', wp_slash( $post->post_content ) );
+		update_post_meta( $post_id, '_obc_pre_restore_timestamp', gmdate( 'c' ) );
 
 		$result = wp_update_post(
 			array(
@@ -291,8 +316,17 @@ class OBC_Cleaner {
 			return $result;
 		}
 
+		$restored_post = get_post( $post_id );
+		if ( ! $restored_post instanceof WP_Post || $restored_post->post_content !== $backup_content ) {
+			return new WP_Error(
+				'obc_restore_unverified',
+				__( 'Restore verification failed; original backup was retained.', 'orphaned-block-cleaner' )
+			);
+		}
+
 		delete_post_meta( $post_id, '_obc_backup_content' );
 		delete_post_meta( $post_id, '_obc_backup_timestamp' );
+		delete_post_meta( $post_id, '_obc_cleaned_hash' );
 
 		return true;
 	}
@@ -308,20 +342,22 @@ class OBC_Cleaner {
 	}
 
 	/**
-	 * Saves original post content in post meta prior to modification.
+	 * Saves original post content in post meta and verifies it can be read back accurately.
 	 *
 	 * @param WP_Post $post Post object.
-	 * @return bool True if backup exists/was saved, false on failure.
+	 * @return bool True if backup was saved and verified, false otherwise.
 	 */
-	private function save_backup( WP_Post $post ) {
+	private function save_and_verify_backup( WP_Post $post ) {
 		$existing = get_post_meta( $post->ID, '_obc_backup_content', true );
-		if ( $existing === $post->post_content ) {
-			update_post_meta( $post->ID, '_obc_backup_timestamp', gmdate( 'c' ) );
-			return true;
+		if ( $existing !== $post->post_content ) {
+			$saved = update_post_meta( $post->ID, '_obc_backup_content', wp_slash( $post->post_content ) );
+			if ( false === $saved ) {
+				return false;
+			}
 		}
 
-		$saved = update_post_meta( $post->ID, '_obc_backup_content', wp_slash( $post->post_content ) );
-		if ( false === $saved ) {
+		$verified = get_post_meta( $post->ID, '_obc_backup_content', true );
+		if ( ! is_string( $verified ) || $verified !== $post->post_content ) {
 			return false;
 		}
 
@@ -354,8 +390,8 @@ class OBC_Cleaner {
 					$inner_html       = isset( $block['innerHTML'] ) ? trim( (string) $block['innerHTML'] ) : '';
 					$has_inner_blocks = ! empty( $block['innerBlocks'] );
 
-					// Dynamic or attribute-only blocks with no rendered HTML or inner blocks cannot be safely converted.
-					if ( '' === $inner_html && ! $has_inner_blocks ) {
+					// Dynamic/empty blocks or container blocks with wrapper markup around child blocks cannot be safely flattened to Custom HTML.
+					if ( ( '' === $inner_html && ! $has_inner_blocks ) || ( '' !== $inner_html && $has_inner_blocks ) ) {
 						++$skipped;
 						$output[] = $block;
 						continue;
@@ -363,7 +399,11 @@ class OBC_Cleaner {
 
 					++$changed;
 
-					if ( '' !== $inner_html ) {
+					if ( $has_inner_blocks ) {
+						foreach ( $block['innerBlocks'] as $inner_block ) {
+							$output[] = $inner_block;
+						}
+					} elseif ( '' !== $inner_html ) {
 						$output[] = array(
 							'blockName'    => 'core/html',
 							'attrs'        => array(),
@@ -371,12 +411,6 @@ class OBC_Cleaner {
 							'innerHTML'    => $inner_html,
 							'innerContent' => array( $inner_html ),
 						);
-					}
-
-					if ( $has_inner_blocks ) {
-						foreach ( $block['innerBlocks'] as $inner_block ) {
-							$output[] = $inner_block;
-						}
 					}
 
 					continue;
