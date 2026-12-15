@@ -30,11 +30,17 @@ require_once OBC_PLUGIN_DIR . 'includes/class-obc-cleaner.php';
 require_once OBC_PLUGIN_DIR . 'includes/class-obc-admin.php';
 
 /**
- * Bootstraps the plugin admin interface.
+ * Bootstraps the plugin hooks and admin interface.
  */
 function obc_init() {
+	$scanner = new OBC_Scanner();
+	$cleaner = new OBC_Cleaner();
+	$admin   = new OBC_Admin( $scanner, $cleaner );
+
+	// Register cache invalidation for all request contexts (admin, REST API, WP-CLI, cron).
+	add_action( 'save_post', array( $admin, 'invalidate_scan_cache_on_save' ), 10, 2 );
+
 	if ( is_admin() ) {
-		$admin = new OBC_Admin( new OBC_Scanner(), new OBC_Cleaner() );
 		$admin->register_hooks();
 	}
 }

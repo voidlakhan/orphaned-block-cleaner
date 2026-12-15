@@ -45,11 +45,10 @@ class OBC_Admin {
 	}
 
 	/**
-	 * Hooks into WordPress admin and post-save cache invalidation.
+	 * Hooks into WordPress admin.
 	 */
 	public function register_hooks() {
 		add_action( 'admin_menu', array( $this, 'add_tools_page' ) );
-		add_action( 'save_post', array( $this, 'invalidate_scan_cache_on_save' ), 10, 2 );
 	}
 
 	/**

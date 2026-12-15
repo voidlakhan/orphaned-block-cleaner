@@ -249,9 +249,26 @@ class OBC_Cleaner {
 			}
 
 			$refreshed_post = get_post( $post->ID );
-			$cleaned_hash   = $refreshed_post instanceof WP_Post ? hash( 'sha256', $refreshed_post->post_content ) : hash( 'sha256', $new_content );
-			update_post_meta( $post->ID, '_obc_cleaned_hash', $cleaned_hash );
-			$this->update_backup_cleaned_hash( $post->ID, $backup_id, $cleaned_hash );
+			if ( ! $refreshed_post instanceof WP_Post || $refreshed_post->post_content !== $new_content ) {
+				++$summary['failed_posts'];
+				$summary['details'][] = sprintf(
+					/* translators: %d: post ID */
+					__( 'Post #%d warning: updated content could not be verified. Original backup was retained.', 'orphaned-block-cleaner' ),
+					$post_id
+				);
+				continue;
+			}
+
+			$cleaned_hash = hash( 'sha256', $refreshed_post->post_content );
+			if ( ! $this->save_and_verify_cleaned_hash( $post->ID, $backup_id, $cleaned_hash ) ) {
+				++$summary['failed_posts'];
+				$summary['details'][] = sprintf(
+					/* translators: %d: post ID */
+					__( 'Post #%d recovery warning: cleaned content hash could not be verified in backup metadata. Original backup was retained.', 'orphaned-block-cleaner' ),
+					$post_id
+				);
+				continue;
+			}
 
 			++$summary['updated_posts'];
 			$summary['blocks_changed'] += $changed;
@@ -433,6 +450,17 @@ class OBC_Cleaner {
 			'cleaned_hash' => '',
 		);
 
+		/**
+		 * Filters the maximum number of backup versions retained per post.
+		 *
+		 * @param int $max_backups Default 10.
+		 * @param int $post_id     Post ID.
+		 */
+		$max_backups = max( 1, absint( apply_filters( 'obc_max_backups_per_post', 10, $post->ID ) ) );
+		if ( count( $history ) > $max_backups ) {
+			$history = array_slice( $history, -$max_backups );
+		}
+
 		$saved_history = update_post_meta( $post->ID, '_obc_backup_history', wp_slash( $history ) );
 		if ( false === $saved_history ) {
 			return false;
@@ -457,21 +485,51 @@ class OBC_Cleaner {
 	}
 
 	/**
-	 * Stores the post-cleanup hash on a specific backup version entry.
+	 * Saves and verifies the post-cleanup hash on both post meta and the backup version entry.
 	 *
 	 * @param int    $post_id      Post ID.
 	 * @param string $backup_id    Backup version ID.
 	 * @param string $cleaned_hash SHA-256 hash after cleanup.
+	 * @return bool True if both meta values were saved and verified, false otherwise.
 	 */
-	private function update_backup_cleaned_hash( $post_id, $backup_id, $cleaned_hash ) {
+	private function save_and_verify_cleaned_hash( $post_id, $backup_id, $cleaned_hash ) {
+		$existing_meta = get_post_meta( $post_id, '_obc_cleaned_hash', true );
+		if ( $existing_meta !== $cleaned_hash ) {
+			if ( false === update_post_meta( $post_id, '_obc_cleaned_hash', $cleaned_hash ) ) {
+				return false;
+			}
+		}
+
+		if ( get_post_meta( $post_id, '_obc_cleaned_hash', true ) !== $cleaned_hash ) {
+			return false;
+		}
+
 		$history = $this->get_backup_history( $post_id );
+		$updated = false;
 		foreach ( $history as $index => $entry ) {
 			if ( isset( $entry['id'] ) && $entry['id'] === $backup_id ) {
 				$history[ $index ]['cleaned_hash'] = $cleaned_hash;
-				update_post_meta( $post_id, '_obc_backup_history', wp_slash( $history ) );
+				$updated                           = true;
 				break;
 			}
 		}
+
+		if ( ! $updated ) {
+			return false;
+		}
+
+		if ( false === update_post_meta( $post_id, '_obc_backup_history', wp_slash( $history ) ) ) {
+			return false;
+		}
+
+		$verified_history = $this->get_backup_history( $post_id );
+		foreach ( $verified_history as $entry ) {
+			if ( isset( $entry['id'] ) && $entry['id'] === $backup_id ) {
+				return isset( $entry['cleaned_hash'] ) && $entry['cleaned_hash'] === $cleaned_hash;
+			}
+		}
+
+		return false;
 	}
 
 	/**
