@@ -36,3 +36,40 @@ jobs:
           composer global require wp-coding-standards/wpcs:"^3.0" --no-interaction
       - name: Run PHPCS
         run: $(composer global config home)/vendor/bin/phpcs --standard=WordPress orphaned-block-cleaner.php includes/ tests/
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mysqli, mbstring, json
+          ini-values: zend.assertions=1, assert.exception=1
+      - name: Install WP-CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /usr/local/bin/wp
+          chmod +x /usr/local/bin/wp
+      - name: Setup WordPress 7.2 & Run Integration Tests
+        run: |
+          mkdir -p /tmp/wp
+          wp core download --path=/tmp/wp --version=7.2
+          wp config create --path=/tmp/wp --dbname=wordpress_test --dbuser=root --dbpass=root --dbhost=127.0.0.1
+          wp core install --path=/tmp/wp --url=http://localhost --title="OBC CI" --admin_user=admin --admin_password=password --admin_email=admin@example.com --skip-email
+          ln -s "$GITHUB_WORKSPACE" /tmp/wp/wp-content/plugins/orphaned-block-cleaner
+          wp plugin activate orphaned-block-cleaner --path=/tmp/wp
+          wp eval-file "$GITHUB_WORKSPACE/tests/integration-test.php" --path=/tmp/wp
