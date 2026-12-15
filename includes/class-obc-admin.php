@@ -45,10 +45,31 @@ class OBC_Admin {
 	}
 
 	/**
-	 * Hooks into WordPress admin.
+	 * Hooks into WordPress admin and post-save cache invalidation.
 	 */
 	public function register_hooks() {
 		add_action( 'admin_menu', array( $this, 'add_tools_page' ) );
+		add_action( 'save_post', array( $this, 'invalidate_scan_cache_on_save' ), 10, 2 );
+	}
+
+	/**
+	 * Invalidates the cached scan transient when a scannable post is updated externally.
+	 *
+	 * @param int     $post_id Post ID.
+	 * @param WP_Post $post    Post object.
+	 */
+	public function invalidate_scan_cache_on_save( $post_id, $post ) {
+		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) ) {
+			return;
+		}
+
+		if ( ! $post instanceof WP_Post ) {
+			return;
+		}
+
+		if ( in_array( $post->post_type, $this->scanner->get_scannable_post_types(), true ) ) {
+			delete_transient( self::SCAN_TRANSIENT_KEY );
+		}
 	}
 
 	/**
@@ -146,12 +167,13 @@ class OBC_Admin {
 				}
 			} elseif ( 'restore' === $action ) {
 				$restore_post_id = isset( $_POST['obc_post_id'] ) ? absint( $_POST['obc_post_id'] ) : 0;
+				$restore_id      = isset( $_POST['obc_backup_id'] ) ? sanitize_text_field( wp_unslash( $_POST['obc_backup_id'] ) ) : '';
 				$force_restore   = ! empty( $_POST['obc_force_restore'] );
-				$restore_result  = $this->cleaner->restore_backup( $restore_post_id, $force_restore );
+				$restore_result  = $this->cleaner->restore_backup( $restore_post_id, $force_restore, $restore_id );
 
 				if ( is_wp_error( $restore_result ) ) {
 					if ( 'obc_post_modified' === $restore_result->get_error_code() ) {
-						$notice = $this->format_restore_conflict_notice( $restore_post_id, $restore_result->get_error_message() );
+						$notice = $this->format_restore_conflict_notice( $restore_post_id, $restore_id, $restore_result->get_error_message() );
 					} else {
 						$notice = sprintf(
 							'<div class="notice notice-error"><p>%s</p></div>',
@@ -213,11 +235,13 @@ class OBC_Admin {
 			<?php else : ?>
 				<p>
 					<?php
+					$scanned_at = isset( $scan['scanned_at'] ) ? $scan['scanned_at'] : '';
 					echo esc_html(
 						sprintf(
-							/* translators: %d: number of posts scanned */
-							__( 'Last scan checked %d posts, pages, and FSE templates.', 'orphaned-block-cleaner' ),
-							$scan['scanned_posts']
+							/* translators: 1: number of posts scanned, 2: UTC scan timestamp */
+							__( 'Last scanned: %2$s (%1$d posts, pages, and FSE templates). Cached for up to 1 hour; click Refresh Scan if content was edited externally.', 'orphaned-block-cleaner' ),
+							$scan['scanned_posts'],
+							$scanned_at
 						)
 					);
 					?>
@@ -343,8 +367,7 @@ class OBC_Admin {
 							<tr>
 								<th><?php esc_html_e( 'Post', 'orphaned-block-cleaner' ); ?></th>
 								<th><?php esc_html_e( 'Post Type', 'orphaned-block-cleaner' ); ?></th>
-								<th><?php esc_html_e( 'Backup Saved (UTC)', 'orphaned-block-cleaner' ); ?></th>
-								<th><?php esc_html_e( 'Restore', 'orphaned-block-cleaner' ); ?></th>
+								<th><?php esc_html_e( 'Versions', 'orphaned-block-cleaner' ); ?></th>
 							</tr>
 						</thead>
 						<tbody>
@@ -352,14 +375,31 @@ class OBC_Admin {
 								<tr>
 									<td><?php echo esc_html( '' !== $backup_post['title'] ? $backup_post['title'] : '#' . $backup_post['ID'] ); ?></td>
 									<td><code><?php echo esc_html( $backup_post['post_type'] ); ?></code></td>
-									<td><?php echo esc_html( $backup_post['timestamp'] ); ?></td>
 									<td>
-										<form method="post" style="display: inline;">
-											<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-											<input type="hidden" name="obc_action" value="restore" />
-											<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $backup_post['ID'] ); ?>" />
-											<button type="submit" class="button button-small"><?php esc_html_e( 'Restore Backup', 'orphaned-block-cleaner' ); ?></button>
-										</form>
+										<?php foreach ( $backup_post['versions'] as $idx => $version ) : ?>
+											<div style="margin-bottom: 6px;">
+												<strong>
+													<?php
+													echo esc_html(
+														sprintf(
+															/* translators: 1: version number, 2: block name, 3: UTC timestamp */
+															__( 'Backup #%1$d (%2$s) — %3$s', 'orphaned-block-cleaner' ),
+															$idx + 1,
+															$version['block_name'],
+															$version['timestamp']
+														)
+													);
+													?>
+												</strong>
+												<form method="post" style="display: inline; margin-left: 8px;">
+													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
+													<input type="hidden" name="obc_action" value="restore" />
+													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $backup_post['ID'] ); ?>" />
+													<input type="hidden" name="obc_backup_id" value="<?php echo esc_attr( $version['id'] ); ?>" />
+													<button type="submit" class="button button-small"><?php esc_html_e( 'Restore', 'orphaned-block-cleaner' ); ?></button>
+												</form>
+											</div>
+										<?php endforeach; ?>
 									</td>
 								</tr>
 							<?php endforeach; ?>
@@ -572,11 +612,12 @@ class OBC_Admin {
 	/**
 	 * Renders a warning notice when a post was modified after cleanup and requires explicit confirmation to restore.
 	 *
-	 * @param int    $post_id Post ID.
-	 * @param string $message Warning message.
+	 * @param int    $post_id   Post ID.
+	 * @param string $backup_id Backup version ID.
+	 * @param string $message   Warning message.
 	 * @return string HTML notice markup.
 	 */
-	private function format_restore_conflict_notice( $post_id, $message ) {
+	private function format_restore_conflict_notice( $post_id, $backup_id, $message ) {
 		ob_start();
 		?>
 		<div class="notice notice-warning">
@@ -585,6 +626,7 @@ class OBC_Admin {
 				<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
 				<input type="hidden" name="obc_action" value="restore" />
 				<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $post_id ); ?>" />
+				<input type="hidden" name="obc_backup_id" value="<?php echo esc_attr( $backup_id ); ?>" />
 				<input type="hidden" name="obc_force_restore" value="1" />
 				<button type="submit" class="button button-secondary">
 					<?php esc_html_e( 'Confirm Overwrite & Restore Backup', 'orphaned-block-cleaner' ); ?>
@@ -661,11 +703,21 @@ class OBC_Admin {
 			if ( ! $post instanceof WP_Post ) {
 				continue;
 			}
+			$history = $this->cleaner->get_backup_history( $post->ID );
+			if ( empty( $history ) ) {
+				$history = array(
+					array(
+						'id'         => '',
+						'timestamp'  => (string) get_post_meta( $post->ID, '_obc_backup_timestamp', true ),
+						'block_name' => __( 'backup', 'orphaned-block-cleaner' ),
+					),
+				);
+			}
 			$backups[] = array(
 				'ID'        => $post->ID,
 				'title'     => $post->post_title,
 				'post_type' => $post->post_type,
-				'timestamp' => (string) get_post_meta( $post->ID, '_obc_backup_timestamp', true ),
+				'versions'  => $history,
 			);
 		}
 
