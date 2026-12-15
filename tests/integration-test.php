@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
  */
 function obc_assert( $condition, $message ) {
 	if ( ! $condition ) {
-		throw new RuntimeException( 'OBC Test Assertion Failed: ' . $message );
+		throw new RuntimeException( esc_html( 'OBC Test Assertion Failed: ' . $message ) );
 	}
 }
 
