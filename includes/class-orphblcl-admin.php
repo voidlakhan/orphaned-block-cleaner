@@ -49,6 +49,31 @@ class ORPHBLCL_Admin {
 	 */
 	public function register_hooks() {
 		add_action( 'admin_menu', array( $this, 'add_tools_page' ) );
+		add_filter( 'plugin_action_links_' . ORPHBLCL_PLUGIN_BASENAME, array( $this, 'add_plugin_action_links' ) );
+	}
+
+	/**
+	 * Adds a direct link to Tools -> Orphaned Blocks on the Plugins screen.
+	 *
+	 * @param string[] $links Existing plugin action links.
+	 * @return string[] Modified plugin action links.
+	 */
+	public function add_plugin_action_links( $links ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $links;
+		}
+
+		$url = admin_url( 'tools.php?page=orphaned-block-cleaner' );
+
+		$settings_link = sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( $url ),
+			esc_html__( 'Settings', 'orphaned-block-cleaner' )
+		);
+
+		array_unshift( $links, $settings_link );
+
+		return $links;
 	}
 
 	/**

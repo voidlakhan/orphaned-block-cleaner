@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'ORPHBLCL_VERSION', '1.0.0' );
 define( 'ORPHBLCL_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'ORPHBLCL_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
 require_once ORPHBLCL_PLUGIN_DIR . 'includes/class-orphblcl-scanner.php';
 require_once ORPHBLCL_PLUGIN_DIR . 'includes/class-orphblcl-cleaner.php';
