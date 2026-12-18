@@ -10,36 +10,36 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Registers the Tools submenu and handles scan, dry-run preview, confirmation, cleanup, and restore actions.
  */
-class OBC_Admin {
+class ORPHBLCL_Admin {
 
 	/**
 	 * Transient key for caching the most recent scan result.
 	 *
 	 * @var string
 	 */
-	const SCAN_TRANSIENT_KEY = 'obc_last_scan_results';
+	const SCAN_TRANSIENT_KEY = 'orphblcl_last_scan_results';
 
 	/**
 	 * Scanner instance.
 	 *
-	 * @var OBC_Scanner
+	 * @var ORPHBLCL_Scanner
 	 */
 	private $scanner;
 
 	/**
 	 * Cleaner instance.
 	 *
-	 * @var OBC_Cleaner
+	 * @var ORPHBLCL_Cleaner
 	 */
 	private $cleaner;
 
 	/**
 	 * Constructor.
 	 *
-	 * @param OBC_Scanner $scanner Scanner instance.
-	 * @param OBC_Cleaner $cleaner Cleaner instance.
+	 * @param ORPHBLCL_Scanner $scanner Scanner instance.
+	 * @param ORPHBLCL_Cleaner $cleaner Cleaner instance.
 	 */
-	public function __construct( OBC_Scanner $scanner, OBC_Cleaner $cleaner ) {
+	public function __construct( ORPHBLCL_Scanner $scanner, ORPHBLCL_Cleaner $cleaner ) {
 		$this->scanner = $scanner;
 		$this->cleaner = $cleaner;
 	}
@@ -98,12 +98,12 @@ class OBC_Admin {
 		$preview_block = '';
 		$preview_mode  = 'remove';
 
-		if ( isset( $_POST['obc_action'] ) ) {
-			check_admin_referer( 'obc_manage_blocks', 'obc_nonce' );
+		if ( isset( $_POST['orphblcl_action'] ) ) {
+			check_admin_referer( 'orphblcl_manage_blocks', 'orphblcl_nonce' );
 
-			$action     = sanitize_key( wp_unslash( $_POST['obc_action'] ) );
-			$block_name = isset( $_POST['obc_block_name'] ) ? sanitize_text_field( wp_unslash( $_POST['obc_block_name'] ) ) : '';
-			$mode       = isset( $_POST['obc_mode'] ) ? sanitize_key( wp_unslash( $_POST['obc_mode'] ) ) : 'remove';
+			$action     = sanitize_key( wp_unslash( $_POST['orphblcl_action'] ) );
+			$block_name = isset( $_POST['orphblcl_block_name'] ) ? sanitize_text_field( wp_unslash( $_POST['orphblcl_block_name'] ) ) : '';
+			$mode       = isset( $_POST['orphblcl_mode'] ) ? sanitize_key( wp_unslash( $_POST['orphblcl_mode'] ) ) : 'remove';
 			if ( ! in_array( $mode, array( 'remove', 'convert_html' ), true ) ) {
 				$mode = 'remove';
 			}
@@ -122,7 +122,7 @@ class OBC_Admin {
 					)
 				);
 			} elseif ( 'preview' === $action && '' !== $block_name ) {
-				$preview_post_id = isset( $_POST['obc_post_id'] ) ? absint( $_POST['obc_post_id'] ) : 0;
+				$preview_post_id = isset( $_POST['orphblcl_post_id'] ) ? absint( $_POST['orphblcl_post_id'] ) : 0;
 				$preview_block   = $block_name;
 				$preview_mode    = $mode;
 				$preview_result  = $this->cleaner->preview( $preview_post_id, $block_name, $mode );
@@ -136,7 +136,7 @@ class OBC_Admin {
 					$preview_data = $preview_result;
 				}
 			} elseif ( 'preview_bulk' === $action && '' !== $block_name ) {
-				$raw_post_ids  = isset( $_POST['obc_post_ids'] ) && is_array( $_POST['obc_post_ids'] ) ? array_map( 'absint', $_POST['obc_post_ids'] ) : array();
+				$raw_post_ids  = isset( $_POST['orphblcl_post_ids'] ) && is_array( $_POST['orphblcl_post_ids'] ) ? array_map( 'absint', $_POST['orphblcl_post_ids'] ) : array();
 				$raw_post_ids  = array_filter( $raw_post_ids );
 				$preview_block = $block_name;
 				$preview_mode  = $mode;
@@ -145,9 +145,9 @@ class OBC_Admin {
 					$bulk_preview = $this->cleaner->preview_bulk( $raw_post_ids, $block_name, $mode );
 				}
 			} elseif ( 'clean' === $action && '' !== $block_name ) {
-				$raw_post_ids = isset( $_POST['obc_post_ids'] ) && is_array( $_POST['obc_post_ids'] ) ? array_map( 'absint', $_POST['obc_post_ids'] ) : array();
+				$raw_post_ids = isset( $_POST['orphblcl_post_ids'] ) && is_array( $_POST['orphblcl_post_ids'] ) ? array_map( 'absint', $_POST['orphblcl_post_ids'] ) : array();
 				$raw_post_ids = array_filter( $raw_post_ids );
-				$raw_hashes   = isset( $_POST['obc_content_hashes'] ) && is_array( $_POST['obc_content_hashes'] ) ? map_deep( wp_unslash( $_POST['obc_content_hashes'] ), 'sanitize_text_field' ) : array();
+				$raw_hashes   = isset( $_POST['orphblcl_content_hashes'] ) && is_array( $_POST['orphblcl_content_hashes'] ) ? map_deep( wp_unslash( $_POST['orphblcl_content_hashes'] ), 'sanitize_text_field' ) : array();
 				$hashes       = array();
 
 				foreach ( $raw_hashes as $pid => $hash ) {
@@ -165,13 +165,13 @@ class OBC_Admin {
 					$notice = $this->format_cleanup_notice( $summary );
 				}
 			} elseif ( 'restore' === $action ) {
-				$restore_post_id = isset( $_POST['obc_post_id'] ) ? absint( $_POST['obc_post_id'] ) : 0;
-				$restore_id      = isset( $_POST['obc_backup_id'] ) ? sanitize_text_field( wp_unslash( $_POST['obc_backup_id'] ) ) : '';
-				$force_restore   = ! empty( $_POST['obc_force_restore'] );
+				$restore_post_id = isset( $_POST['orphblcl_post_id'] ) ? absint( $_POST['orphblcl_post_id'] ) : 0;
+				$restore_id      = isset( $_POST['orphblcl_backup_id'] ) ? sanitize_text_field( wp_unslash( $_POST['orphblcl_backup_id'] ) ) : '';
+				$force_restore   = ! empty( $_POST['orphblcl_force_restore'] );
 				$restore_result  = $this->cleaner->restore_backup( $restore_post_id, $force_restore, $restore_id );
 
 				if ( is_wp_error( $restore_result ) ) {
-					if ( 'obc_post_modified' === $restore_result->get_error_code() ) {
+					if ( 'orphblcl_post_modified' === $restore_result->get_error_code() ) {
 						$notice = $this->format_restore_conflict_notice( $restore_post_id, $restore_id, $restore_result->get_error_message() );
 					} else {
 						$notice = sprintf(
@@ -197,15 +197,15 @@ class OBC_Admin {
 
 		$scan = get_transient( self::SCAN_TRANSIENT_KEY );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination parameter.
-		$backup_page = isset( $_GET['obc_backup_page'] ) ? max( 1, absint( $_GET['obc_backup_page'] ) ) : 1;
+		$backup_page = isset( $_GET['orphblcl_backup_page'] ) ? max( 1, absint( $_GET['orphblcl_backup_page'] ) ) : 1;
 		$backups     = $this->get_posts_with_backups( $backup_page, 20 );
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Orphaned Block Cleaner', 'orphaned-block-cleaner' ); ?></h1>
 
 			<form method="post" style="margin: 12px 0 20px;">
-				<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-				<input type="hidden" name="obc_action" value="scan" />
+				<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+				<input type="hidden" name="orphblcl_action" value="scan" />
 				<button type="submit" class="button button-primary">
 					<?php
 					echo esc_html(
@@ -296,19 +296,19 @@ class OBC_Admin {
 											<td><?php echo esc_html( (string) $item['count'] ); ?></td>
 											<td>
 												<form method="post" style="display: inline;">
-													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-													<input type="hidden" name="obc_action" value="preview" />
-													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
-													<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-													<input type="hidden" name="obc_mode" value="remove" />
+													<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+													<input type="hidden" name="orphblcl_action" value="preview" />
+													<input type="hidden" name="orphblcl_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
+													<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+													<input type="hidden" name="orphblcl_mode" value="remove" />
 													<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Remove', 'orphaned-block-cleaner' ); ?></button>
 												</form>
 												<form method="post" style="display: inline;">
-													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-													<input type="hidden" name="obc_action" value="preview" />
-													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
-													<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-													<input type="hidden" name="obc_mode" value="convert_html" />
+													<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+													<input type="hidden" name="orphblcl_action" value="preview" />
+													<input type="hidden" name="orphblcl_post_id" value="<?php echo esc_attr( (string) $item['ID'] ); ?>" />
+													<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+													<input type="hidden" name="orphblcl_mode" value="convert_html" />
 													<button type="submit" class="button button-small"><?php esc_html_e( 'Preview Convert to HTML', 'orphaned-block-cleaner' ); ?></button>
 												</form>
 											</td>
@@ -318,12 +318,12 @@ class OBC_Admin {
 							</table>
 
 							<form method="post" style="display: inline-block; margin-right: 8px;">
-								<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-								<input type="hidden" name="obc_action" value="preview_bulk" />
-								<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-								<input type="hidden" name="obc_mode" value="convert_html" />
+								<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+								<input type="hidden" name="orphblcl_action" value="preview_bulk" />
+								<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+								<input type="hidden" name="orphblcl_mode" value="convert_html" />
 								<?php foreach ( $post_ids as $pid ) : ?>
-									<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
+									<input type="hidden" name="orphblcl_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
 								<?php endforeach; ?>
 								<button type="submit" class="button button-primary">
 									<?php esc_html_e( 'Preview & Confirm Convert All', 'orphaned-block-cleaner' ); ?>
@@ -331,12 +331,12 @@ class OBC_Admin {
 							</form>
 
 							<form method="post" style="display: inline-block;">
-								<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-								<input type="hidden" name="obc_action" value="preview_bulk" />
-								<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
-								<input type="hidden" name="obc_mode" value="remove" />
+								<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+								<input type="hidden" name="orphblcl_action" value="preview_bulk" />
+								<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $block_group['block_name'] ); ?>" />
+								<input type="hidden" name="orphblcl_mode" value="remove" />
 								<?php foreach ( $post_ids as $pid ) : ?>
-									<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
+									<input type="hidden" name="orphblcl_post_ids[]" value="<?php echo esc_attr( (string) $pid ); ?>" />
 								<?php endforeach; ?>
 								<button type="submit" class="button button-secondary">
 									<?php esc_html_e( 'Preview & Confirm Remove All', 'orphaned-block-cleaner' ); ?>
@@ -391,10 +391,10 @@ class OBC_Admin {
 													?>
 												</strong>
 												<form method="post" style="display: inline; margin-left: 8px;">
-													<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-													<input type="hidden" name="obc_action" value="restore" />
-													<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $backup_post['ID'] ); ?>" />
-													<input type="hidden" name="obc_backup_id" value="<?php echo esc_attr( $version['id'] ); ?>" />
+													<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+													<input type="hidden" name="orphblcl_action" value="restore" />
+													<input type="hidden" name="orphblcl_post_id" value="<?php echo esc_attr( (string) $backup_post['ID'] ); ?>" />
+													<input type="hidden" name="orphblcl_backup_id" value="<?php echo esc_attr( $version['id'] ); ?>" />
 													<button type="submit" class="button button-small"><?php esc_html_e( 'Restore', 'orphaned-block-cleaner' ); ?></button>
 												</form>
 											</div>
@@ -412,7 +412,7 @@ class OBC_Admin {
 								echo wp_kses_post(
 									paginate_links(
 										array(
-											'base'      => add_query_arg( 'obc_backup_page', '%#%' ),
+											'base'      => add_query_arg( 'orphblcl_backup_page', '%#%' ),
 											'format'    => '',
 											'current'   => $backup_page,
 											'total'     => $backups['max_pages'],
@@ -487,12 +487,12 @@ class OBC_Admin {
 
 			<?php if ( $preview_data['changed'] > 0 ) : ?>
 				<form method="post" style="display: inline-block;">
-					<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-					<input type="hidden" name="obc_action" value="clean" />
-					<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
-					<input type="hidden" name="obc_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
-					<input type="hidden" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $preview_data['post_id'] ); ?>" />
-					<input type="hidden" name="obc_content_hashes[<?php echo esc_attr( (string) $preview_data['post_id'] ); ?>]" value="<?php echo esc_attr( $preview_data['content_hash'] ); ?>" />
+					<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+					<input type="hidden" name="orphblcl_action" value="clean" />
+					<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
+					<input type="hidden" name="orphblcl_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
+					<input type="hidden" name="orphblcl_post_ids[]" value="<?php echo esc_attr( (string) $preview_data['post_id'] ); ?>" />
+					<input type="hidden" name="orphblcl_content_hashes[<?php echo esc_attr( (string) $preview_data['post_id'] ); ?>]" value="<?php echo esc_attr( $preview_data['content_hash'] ); ?>" />
 					<button type="submit" class="button button-primary">
 						<?php esc_html_e( 'Confirm & Apply to This Post', 'orphaned-block-cleaner' ); ?>
 					</button>
@@ -551,10 +551,10 @@ class OBC_Admin {
 
 			<?php if ( ! empty( $bulk_preview['items'] ) ) : ?>
 				<form method="post">
-					<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-					<input type="hidden" name="obc_action" value="clean" />
-					<input type="hidden" name="obc_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
-					<input type="hidden" name="obc_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
+					<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+					<input type="hidden" name="orphblcl_action" value="clean" />
+					<input type="hidden" name="orphblcl_block_name" value="<?php echo esc_attr( $preview_block ); ?>" />
+					<input type="hidden" name="orphblcl_mode" value="<?php echo esc_attr( $preview_mode ); ?>" />
 
 					<table class="widefat striped" style="margin-bottom: 12px;">
 						<thead>
@@ -571,8 +571,8 @@ class OBC_Admin {
 							<?php foreach ( $bulk_preview['items'] as $item ) : ?>
 								<tr>
 									<td>
-										<input type="checkbox" name="obc_post_ids[]" value="<?php echo esc_attr( (string) $item['post_id'] ); ?>" <?php checked( $item['changed'] > 0 ); ?> />
-										<input type="hidden" name="obc_content_hashes[<?php echo esc_attr( (string) $item['post_id'] ); ?>]" value="<?php echo esc_attr( $item['content_hash'] ); ?>" />
+										<input type="checkbox" name="orphblcl_post_ids[]" value="<?php echo esc_attr( (string) $item['post_id'] ); ?>" <?php checked( $item['changed'] > 0 ); ?> />
+										<input type="hidden" name="orphblcl_content_hashes[<?php echo esc_attr( (string) $item['post_id'] ); ?>]" value="<?php echo esc_attr( $item['content_hash'] ); ?>" />
 									</td>
 									<td><?php echo esc_html( $item['post_title'] ); ?> (#<?php echo esc_html( (string) $item['post_id'] ); ?>)</td>
 									<td><code><?php echo esc_html( $item['post_type'] ); ?></code></td>
@@ -622,11 +622,11 @@ class OBC_Admin {
 		<div class="notice notice-warning">
 			<p><?php echo esc_html( $message ); ?></p>
 			<form method="post" style="margin-bottom: 10px;">
-				<?php wp_nonce_field( 'obc_manage_blocks', 'obc_nonce' ); ?>
-				<input type="hidden" name="obc_action" value="restore" />
-				<input type="hidden" name="obc_post_id" value="<?php echo esc_attr( (string) $post_id ); ?>" />
-				<input type="hidden" name="obc_backup_id" value="<?php echo esc_attr( $backup_id ); ?>" />
-				<input type="hidden" name="obc_force_restore" value="1" />
+				<?php wp_nonce_field( 'orphblcl_manage_blocks', 'orphblcl_nonce' ); ?>
+				<input type="hidden" name="orphblcl_action" value="restore" />
+				<input type="hidden" name="orphblcl_post_id" value="<?php echo esc_attr( (string) $post_id ); ?>" />
+				<input type="hidden" name="orphblcl_backup_id" value="<?php echo esc_attr( $backup_id ); ?>" />
+				<input type="hidden" name="orphblcl_force_restore" value="1" />
 				<button type="submit" class="button button-secondary">
 					<?php esc_html_e( 'Confirm Overwrite & Restore Backup', 'orphaned-block-cleaner' ); ?>
 				</button>
@@ -677,7 +677,7 @@ class OBC_Admin {
 	}
 
 	/**
-	 * Queries paginated posts that currently have an explicit OBC backup saved.
+	 * Queries paginated posts that currently have an explicit ORPHBLCL backup saved.
 	 *
 	 * @param int $paged    Current page number.
 	 * @param int $per_page Items per page.
@@ -691,7 +691,7 @@ class OBC_Admin {
 				'posts_per_page' => absint( $per_page ),
 				'paged'          => absint( $paged ),
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded paginated admin-only query to list saved backups.
-				'meta_key'       => '_obc_backup_content',
+				'meta_key'       => '_orphblcl_backup_content',
 				'orderby'        => 'ID',
 				'order'          => 'DESC',
 			)
@@ -707,7 +707,7 @@ class OBC_Admin {
 				$history = array(
 					array(
 						'id'         => '',
-						'timestamp'  => (string) get_post_meta( $post->ID, '_obc_backup_timestamp', true ),
+						'timestamp'  => (string) get_post_meta( $post->ID, '_orphblcl_backup_timestamp', true ),
 						'block_name' => __( 'backup', 'orphaned-block-cleaner' ),
 					),
 				);

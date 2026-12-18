@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Scanner for finding unregistered (orphaned) blocks in post content.
  */
-class OBC_Scanner {
+class ORPHBLCL_Scanner {
 
 	/**
 	 * Returns post types eligible for block scanning.
@@ -72,8 +72,8 @@ class OBC_Scanner {
 						'post_type'              => $post_types,
 						'post_status'            => array( 'publish', 'draft', 'pending', 'future', 'private' ),
 						'posts_per_page'         => $batch_size,
-						'obc_has_blocks'         => true,
-						'obc_after_id'           => $last_id,
+						'orphblcl_has_blocks'    => true,
+						'orphblcl_after_id'      => $last_id,
 						'no_found_rows'          => true,
 						'update_post_meta_cache' => false,
 						'update_post_term_cache' => false,
@@ -108,7 +108,7 @@ class OBC_Scanner {
 					}
 
 					$content_hash = hash( 'sha256', $post->post_content );
-					$has_backup   = '' !== (string) get_post_meta( $post->ID, '_obc_backup_content', true );
+					$has_backup   = '' !== (string) get_post_meta( $post->ID, '_orphblcl_backup_content', true );
 
 					foreach ( $counts as $block_name => $count ) {
 						if ( ! isset( $results[ $block_name ] ) ) {
@@ -156,11 +156,11 @@ class OBC_Scanner {
 	public function filter_posts_where_has_blocks( $where, $query ) {
 		global $wpdb;
 
-		if ( $query->get( 'obc_has_blocks' ) ) {
+		if ( $query->get( 'orphblcl_has_blocks' ) ) {
 			$like   = '%' . $wpdb->esc_like( '<!-- wp:' ) . '%';
 			$where .= $wpdb->prepare( " AND {$wpdb->posts}.post_content LIKE %s", $like );
 
-			$after_id = absint( $query->get( 'obc_after_id' ) );
+			$after_id = absint( $query->get( 'orphblcl_after_id' ) );
 			if ( $after_id > 0 ) {
 				$where .= $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $after_id );
 			}
