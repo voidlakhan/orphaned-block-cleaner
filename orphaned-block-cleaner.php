@@ -22,20 +22,20 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'OBC_VERSION', '1.0.0' );
-define( 'OBC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'ORPHBLCL_VERSION', '1.0.0' );
+define( 'ORPHBLCL_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
-require_once OBC_PLUGIN_DIR . 'includes/class-obc-scanner.php';
-require_once OBC_PLUGIN_DIR . 'includes/class-obc-cleaner.php';
-require_once OBC_PLUGIN_DIR . 'includes/class-obc-admin.php';
+require_once ORPHBLCL_PLUGIN_DIR . 'includes/class-orphblcl-scanner.php';
+require_once ORPHBLCL_PLUGIN_DIR . 'includes/class-orphblcl-cleaner.php';
+require_once ORPHBLCL_PLUGIN_DIR . 'includes/class-orphblcl-admin.php';
 
 /**
  * Bootstraps the plugin hooks and admin interface.
  */
-function obc_init() {
-	$scanner = new OBC_Scanner();
-	$cleaner = new OBC_Cleaner();
-	$admin   = new OBC_Admin( $scanner, $cleaner );
+function orphblcl_init() {
+	$scanner = new ORPHBLCL_Scanner();
+	$cleaner = new ORPHBLCL_Cleaner();
+	$admin   = new ORPHBLCL_Admin( $scanner, $cleaner );
 
 	// Register cache invalidation for all request contexts (admin, REST API, WP-CLI, cron).
 	add_action( 'save_post', array( $admin, 'invalidate_scan_cache_on_save' ), 10, 2 );
@@ -44,4 +44,4 @@ function obc_init() {
 		$admin->register_hooks();
 	}
 }
-add_action( 'plugins_loaded', 'obc_init' );
+add_action( 'plugins_loaded', 'orphblcl_init' );

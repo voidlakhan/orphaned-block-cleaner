@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Cleaner for removing or converting unregistered blocks with mandatory backup and versioned recovery.
  */
-class OBC_Cleaner {
+class ORPHBLCL_Cleaner {
 
 	/**
 	 * Generates a dry-run preview of cleaning a specific block type from a post.
@@ -34,13 +34,13 @@ class OBC_Cleaner {
 	public function preview( $post_id, $block_name, $mode = 'remove' ) {
 		$post = get_post( absint( $post_id ) );
 		if ( ! $post instanceof WP_Post ) {
-			return new WP_Error( 'obc_invalid_post', __( 'Post not found.', 'orphaned-block-cleaner' ) );
+			return new WP_Error( 'orphblcl_invalid_post', __( 'Post not found.', 'orphaned-block-cleaner' ) );
 		}
 
 		$warnings = array();
 		if ( WP_Block_Type_Registry::get_instance()->is_registered( $block_name ) ) {
 			return new WP_Error(
-				'obc_block_registered',
+				'orphblcl_block_registered',
 				sprintf(
 					/* translators: %s: block name */
 					__( 'Block "%s" is currently registered and will not be modified.', 'orphaned-block-cleaner' ),
@@ -297,7 +297,7 @@ class OBC_Cleaner {
 		$post    = get_post( $post_id );
 
 		if ( ! $post instanceof WP_Post ) {
-			return new WP_Error( 'obc_invalid_post', __( 'Post not found.', 'orphaned-block-cleaner' ) );
+			return new WP_Error( 'orphblcl_invalid_post', __( 'Post not found.', 'orphaned-block-cleaner' ) );
 		}
 
 		$history        = $this->get_backup_history( $post_id );
@@ -324,21 +324,21 @@ class OBC_Cleaner {
 		}
 
 		if ( '' === $backup_content ) {
-			$legacy_backup = get_post_meta( $post_id, '_obc_backup_content', true );
+			$legacy_backup = get_post_meta( $post_id, '_orphblcl_backup_content', true );
 			if ( is_string( $legacy_backup ) && '' !== $legacy_backup ) {
 				$backup_content = $legacy_backup;
-				$cleaned_hash   = (string) get_post_meta( $post_id, '_obc_cleaned_hash', true );
+				$cleaned_hash   = (string) get_post_meta( $post_id, '_orphblcl_cleaned_hash', true );
 			}
 		}
 
 		if ( '' === $backup_content ) {
-			return new WP_Error( 'obc_no_backup', __( 'No backup found for this post.', 'orphaned-block-cleaner' ) );
+			return new WP_Error( 'orphblcl_no_backup', __( 'No backup found for this post.', 'orphaned-block-cleaner' ) );
 		}
 
 		$current_hash = hash( 'sha256', $post->post_content );
 		if ( ! $force && '' !== $cleaned_hash && ! hash_equals( $cleaned_hash, $current_hash ) ) {
 			return new WP_Error(
-				'obc_post_modified',
+				'orphblcl_post_modified',
 				sprintf(
 					/* translators: %d: post ID */
 					__( 'Post #%d has been modified since cleanup. Confirm overwrite to restore the backup without losing awareness of newer edits.', 'orphaned-block-cleaner' ),
@@ -350,7 +350,7 @@ class OBC_Cleaner {
 		// Save and verify pre-restore backup before replacing post content.
 		if ( ! $this->save_and_verify_pre_restore_backup( $post ) ) {
 			return new WP_Error(
-				'obc_pre_restore_backup_failed',
+				'orphblcl_pre_restore_backup_failed',
 				__( 'Pre-restore backup could not be saved and verified; restoration aborted and original backup retained.', 'orphaned-block-cleaner' )
 			);
 		}
@@ -370,7 +370,7 @@ class OBC_Cleaner {
 		$restored_post = get_post( $post_id );
 		if ( ! $restored_post instanceof WP_Post || $restored_post->post_content !== $backup_content ) {
 			return new WP_Error(
-				'obc_restore_unverified',
+				'orphblcl_restore_unverified',
 				__( 'Restore verification failed; original backup was retained.', 'orphaned-block-cleaner' )
 			);
 		}
@@ -387,21 +387,21 @@ class OBC_Cleaner {
 			);
 
 			if ( empty( $remaining ) ) {
-				delete_post_meta( $post_id, '_obc_backup_history' );
-				delete_post_meta( $post_id, '_obc_backup_content' );
-				delete_post_meta( $post_id, '_obc_backup_timestamp' );
-				delete_post_meta( $post_id, '_obc_cleaned_hash' );
+				delete_post_meta( $post_id, '_orphblcl_backup_history' );
+				delete_post_meta( $post_id, '_orphblcl_backup_content' );
+				delete_post_meta( $post_id, '_orphblcl_backup_timestamp' );
+				delete_post_meta( $post_id, '_orphblcl_cleaned_hash' );
 			} else {
-				update_post_meta( $post_id, '_obc_backup_history', $remaining );
+				update_post_meta( $post_id, '_orphblcl_backup_history', $remaining );
 				$latest = end( $remaining );
-				update_post_meta( $post_id, '_obc_backup_content', wp_slash( (string) $latest['content'] ) );
-				update_post_meta( $post_id, '_obc_backup_timestamp', (string) $latest['timestamp'] );
-				update_post_meta( $post_id, '_obc_cleaned_hash', (string) ( $latest['cleaned_hash'] ?? '' ) );
+				update_post_meta( $post_id, '_orphblcl_backup_content', wp_slash( (string) $latest['content'] ) );
+				update_post_meta( $post_id, '_orphblcl_backup_timestamp', (string) $latest['timestamp'] );
+				update_post_meta( $post_id, '_orphblcl_cleaned_hash', (string) ( $latest['cleaned_hash'] ?? '' ) );
 			}
 		} else {
-			delete_post_meta( $post_id, '_obc_backup_content' );
-			delete_post_meta( $post_id, '_obc_backup_timestamp' );
-			delete_post_meta( $post_id, '_obc_cleaned_hash' );
+			delete_post_meta( $post_id, '_orphblcl_backup_content' );
+			delete_post_meta( $post_id, '_orphblcl_backup_timestamp' );
+			delete_post_meta( $post_id, '_orphblcl_cleaned_hash' );
 		}
 
 		return true;
@@ -414,7 +414,7 @@ class OBC_Cleaner {
 	 * @return array<int, array<string, string>>
 	 */
 	public function get_backup_history( $post_id ) {
-		$history = get_post_meta( absint( $post_id ), '_obc_backup_history', true );
+		$history = get_post_meta( absint( $post_id ), '_orphblcl_backup_history', true );
 		return is_array( $history ) ? $history : array();
 	}
 
@@ -429,7 +429,7 @@ class OBC_Cleaner {
 	}
 
 	/**
-	 * Saves a new versioned backup in `_obc_backup_history` and verifies it can be read back accurately.
+	 * Saves a new versioned backup in `_orphblcl_backup_history` and verifies it can be read back accurately.
 	 *
 	 * @param WP_Post $post       Post object.
 	 * @param string  $block_name Target block name.
@@ -438,7 +438,7 @@ class OBC_Cleaner {
 	 */
 	private function save_and_verify_backup( WP_Post $post, $block_name, $mode ) {
 		$history   = $this->get_backup_history( $post->ID );
-		$backup_id = uniqid( 'obc_', true );
+		$backup_id = uniqid( 'orphblcl_', true );
 		$timestamp = gmdate( 'c' );
 
 		$history[] = array(
@@ -456,12 +456,12 @@ class OBC_Cleaner {
 		 * @param int $max_backups Default 10.
 		 * @param int $post_id     Post ID.
 		 */
-		$max_backups = max( 1, absint( apply_filters( 'obc_max_backups_per_post', 10, $post->ID ) ) );
+		$max_backups = max( 1, absint( apply_filters( 'orphblcl_max_backups_per_post', 10, $post->ID ) ) );
 		if ( count( $history ) > $max_backups ) {
 			$history = array_slice( $history, -$max_backups );
 		}
 
-		$saved_history = update_post_meta( $post->ID, '_obc_backup_history', wp_slash( $history ) );
+		$saved_history = update_post_meta( $post->ID, '_orphblcl_backup_history', wp_slash( $history ) );
 		if ( false === $saved_history ) {
 			return false;
 		}
@@ -473,13 +473,13 @@ class OBC_Cleaner {
 		}
 
 		// Keep latest backup pointers in sync for fast querying.
-		$existing_latest = get_post_meta( $post->ID, '_obc_backup_content', true );
+		$existing_latest = get_post_meta( $post->ID, '_orphblcl_backup_content', true );
 		if ( $existing_latest !== $post->post_content ) {
-			if ( false === update_post_meta( $post->ID, '_obc_backup_content', wp_slash( $post->post_content ) ) ) {
+			if ( false === update_post_meta( $post->ID, '_orphblcl_backup_content', wp_slash( $post->post_content ) ) ) {
 				return false;
 			}
 		}
-		update_post_meta( $post->ID, '_obc_backup_timestamp', $timestamp );
+		update_post_meta( $post->ID, '_orphblcl_backup_timestamp', $timestamp );
 
 		return $backup_id;
 	}
@@ -493,14 +493,14 @@ class OBC_Cleaner {
 	 * @return bool True if both meta values were saved and verified, false otherwise.
 	 */
 	private function save_and_verify_cleaned_hash( $post_id, $backup_id, $cleaned_hash ) {
-		$existing_meta = get_post_meta( $post_id, '_obc_cleaned_hash', true );
+		$existing_meta = get_post_meta( $post_id, '_orphblcl_cleaned_hash', true );
 		if ( $existing_meta !== $cleaned_hash ) {
-			if ( false === update_post_meta( $post_id, '_obc_cleaned_hash', $cleaned_hash ) ) {
+			if ( false === update_post_meta( $post_id, '_orphblcl_cleaned_hash', $cleaned_hash ) ) {
 				return false;
 			}
 		}
 
-		if ( get_post_meta( $post_id, '_obc_cleaned_hash', true ) !== $cleaned_hash ) {
+		if ( get_post_meta( $post_id, '_orphblcl_cleaned_hash', true ) !== $cleaned_hash ) {
 			return false;
 		}
 
@@ -518,7 +518,7 @@ class OBC_Cleaner {
 			return false;
 		}
 
-		if ( false === update_post_meta( $post_id, '_obc_backup_history', wp_slash( $history ) ) ) {
+		if ( false === update_post_meta( $post_id, '_orphblcl_backup_history', wp_slash( $history ) ) ) {
 			return false;
 		}
 
@@ -540,23 +540,23 @@ class OBC_Cleaner {
 	 */
 	private function save_and_verify_pre_restore_backup( WP_Post $post ) {
 		$timestamp = gmdate( 'c' );
-		$existing  = get_post_meta( $post->ID, '_obc_pre_restore_content', true );
+		$existing  = get_post_meta( $post->ID, '_orphblcl_pre_restore_content', true );
 
 		if ( $existing !== $post->post_content ) {
-			if ( false === update_post_meta( $post->ID, '_obc_pre_restore_content', wp_slash( $post->post_content ) ) ) {
+			if ( false === update_post_meta( $post->ID, '_orphblcl_pre_restore_content', wp_slash( $post->post_content ) ) ) {
 				return false;
 			}
 		}
 
-		if ( false === update_post_meta( $post->ID, '_obc_pre_restore_timestamp', $timestamp ) ) {
-			$existing_ts = get_post_meta( $post->ID, '_obc_pre_restore_timestamp', true );
+		if ( false === update_post_meta( $post->ID, '_orphblcl_pre_restore_timestamp', $timestamp ) ) {
+			$existing_ts = get_post_meta( $post->ID, '_orphblcl_pre_restore_timestamp', true );
 			if ( ! is_string( $existing_ts ) || '' === $existing_ts ) {
 				return false;
 			}
 		}
 
-		$verified_content   = get_post_meta( $post->ID, '_obc_pre_restore_content', true );
-		$verified_timestamp = get_post_meta( $post->ID, '_obc_pre_restore_timestamp', true );
+		$verified_content   = get_post_meta( $post->ID, '_orphblcl_pre_restore_content', true );
+		$verified_timestamp = get_post_meta( $post->ID, '_orphblcl_pre_restore_timestamp', true );
 
 		return is_string( $verified_content )
 			&& $verified_content === $post->post_content
