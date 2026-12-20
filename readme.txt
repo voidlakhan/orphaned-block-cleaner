@@ -27,6 +27,24 @@ When a block plugin is deactivated or uninstalled, WordPress leaves behind unreg
 2. Activate the plugin through the **Plugins** menu in WordPress.
 3. Navigate to **Tools → Orphaned Blocks** to scan and clean up unregistered blocks.
 
+== Frequently Asked Questions ==
+
+= Does this plugin modify my content automatically? =
+
+No. Scanning is completely read-only. You always see a Before / After dry-run preview and must explicitly confirm before any post or template is updated.
+
+= Can I undo a cleanup if something looks wrong? =
+
+Yes. Before modifying any post or template, Orphaned Block Cleaner saves and verifies an explicit backup (with version history) alongside WordPress revisions, and lets you restore directly from **Tools → Orphaned Blocks**.
+
+= What is the difference between Remove and Convert to Custom HTML? =
+
+**Remove** strips the unregistered block wrapper and content, while **Convert to Custom HTML** converts safe leaf blocks into a `core/html` block to preserve the rendered HTML. Nested container blocks with attributes or inner blocks are skipped during conversion to avoid breaking layouts.
+
+= Does it work with Full Site Editing (FSE) themes? =
+
+Yes. It scans public post types as well as `wp_template`, `wp_template_part`, and synced patterns (`wp_block`).
+
 == Changelog ==
 
 = 1.0.0 =
