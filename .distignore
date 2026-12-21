@@ -3,6 +3,7 @@
 .gitignore
 .distignore
 .wordpress-org
+README.md
 .DS_Store
 tests
 *.zip
