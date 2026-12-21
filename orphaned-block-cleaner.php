@@ -9,7 +9,7 @@
  * @wordpress-plugin
  * Plugin Name:       Orphaned Block Cleaner
  * Plugin URI:        https://github.com/voidlakhan/orphaned-block-cleaner
- * Description:       Scans posts and FSE templates for unregistered blocks, with dry-run previews and revision-safe cleanup.
+ * Description:       Find and clean up missing or orphaned Gutenberg blocks with dry-run previews, HTML conversion, versioned backups, and one-click restore.
  * Version:           1.0.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
