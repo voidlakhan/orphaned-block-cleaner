@@ -11,6 +11,10 @@ Find and clean up missing or orphaned Gutenberg blocks with dry-run previews, HT
 
 **Install from WordPress.org:** [https://wordpress.org/plugins/orphaned-block-cleaner/](https://wordpress.org/plugins/orphaned-block-cleaner/)
 
+**[Try the live demo in WordPress Playground](https://playground.wordpress.net/?blueprint-url=https%3A%2F%2Fraw.githubusercontent.com%2Fvoidlakhan%2Forphaned-block-cleaner%2Fmain%2F.wordpress-org%2Fblueprints%2Fblueprint.json&storage=temp)** — no WordPress installation or account required.
+
+The temporary demo opens **Tools → Orphaned Blocks** with two sample posts. Click **Scan for Orphaned Blocks**, then **Preview Remove** or **Preview Convert to HTML** to inspect the changes before applying them.
+
 ## Overview
 
 When a Gutenberg block plugin is deactivated or uninstalled—or when switching themes—WordPress leaves behind unregistered block comments (`<!-- wp:plugin/block -->`) in posts, pages, and Site Editor templates, often displaying *"Your site doesn't include support for this block"* in the editor.
